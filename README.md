@@ -227,8 +227,11 @@ lines 32
 kitty_conf kitty.conf
 kitty_override background_opacity=0.85
 hide_on_focus_loss no
+focus_policy on-demand
 ```
 Uses end-4's kitty.conf (wallpaper-based colors). Changes apply after `pkill -f quick-access-terminal`.
+`focus_policy on-demand` is needed: the default (exclusive) keeps keyboard focus on the dropdown even after
+clicking another window (cursor blinks there, but typing still goes to the dropdown).
 
 ### 5f. Wallpaper
 Ctrl+Super+T (picker) or `~/.config/quickshell/ii/scripts/colors/switchwall.sh /path/to/image` — regenerates accent colors.
@@ -305,7 +308,11 @@ mkdir -p ~/.config/fcitx5
 printf '%s\n' '[Groups/0]' 'Name=Default' 'Default Layout=jp' 'DefaultIM=mozc' '' '[Groups/0/Items/0]' 'Name=keyboard-jp' 'Layout=' '' '[Groups/0/Items/1]' 'Name=mozc' 'Layout=' '' '[GroupOrder]' '0=Default' > ~/.config/fcitx5/profile
 fcitx5 -d
 ```
-- Plus the env vars in §5b; fcitx5 must start with Hyprland (end-4's execs, or add `fcitx5 -d` to `custom/execs.lua`).
+- Plus the env vars in §5b. fcitx5 must start with Hyprland (end-4 does NOT start it) — add to `custom/execs.lua`
+  (Lua config has no `exec_once`; startup commands go in an `hyprland.start` handler):
+  ```sh
+  printf '%s\n' '' '-- Japanese input' 'hl.on("hyprland.start", function ()' '    hl.exec_cmd("fcitx5 -d --replace")' 'end)' >> ~/.config/hypr/custom/execs.lua
+  ```
 - Mozc: `/usr/lib/mozc/mozc_tool --mode=config_dialog` → Keymap style **MS-IME** (default).
 - After changing Mozc settings always: `pkill mozc_server; fcitx5 -r -d` (the server caches the old keymap).
 - Stuck in Japanese and can't type a command? Ctrl+Space / 半角/全角, or Ctrl+Alt+F2 → `pkill fcitx5`.
@@ -354,7 +361,45 @@ Home network facts (after the router reset):
 
 ---
 
-## 10. Misc notes
+## 10. Bluetooth audio (AirPods / Nothing Ear)
+
+```sh
+sudo pacman -S --needed bluez bluez-utils
+sudo systemctl enable --now bluetooth
+```
+Pair (put the buds in pairing mode first — AirPods: open case, hold the back button until it flashes white):
+```sh
+bluetoothctl
+# inside:
+power on
+agent on
+default-agent
+scan on
+pair XX:XX:XX:XX:XX:XX
+trust XX:XX:XX:XX:XX:XX       # auto-reconnect later
+connect XX:XX:XX:XX:XX:XX
+quit
+```
+(end-4's sidebar Bluetooth panel works too.) If AirPods won't pair/connect:
+```sh
+sudo sed -i 's/^#\?ControllerMode *=.*/ControllerMode = bredr/' /etc/bluetooth/main.conf
+sudo systemctl restart bluetooth
+```
+
+Check the active codec / available codecs:
+```sh
+pactl list sinks | grep -E "Name:|bluez5.codec"
+pactl list cards | grep -iE "a2dp-sink|headset-head-unit|Active Profile"
+```
+- Nothing Ear on this laptop: **AAC** active (SBC, SBC-XQ, AAC offered; no LDAC). LDAC only shows up if it's
+  enabled on the buds in the Nothing X app (then reconnect) and the model supports it; verify PipeWire side with
+  `pacman -Qi libspa-bluetooth | grep -i depends` (look for `ldacbt`).
+- Switch codec: `pactl send-message /card/bluez_card.XX_XX_XX_XX_XX_XX bluez5/set-codec ldac`
+- msbc/cvsd = headset mode (mic in use) → low quality until the mic is released.
+
+---
+
+## 11. Misc notes
 
 - Caps Lock on JIS = **Shift+英数**.
 - Clipboard: cliphist, default 750 entries, persistent; `cliphist wipe` to clear.
@@ -362,8 +407,37 @@ Home network facts (after the router reset):
 - end-4 has fish dependencies (e.g. its btop fallback runs `fish -c`) — keep fish installed even if switching shells.
 - Windows dual-boot clock: if time is off after booting Windows, set `RealTimeIsUniversal` in the Windows registry.
 
-## 11. Open items
+## 12. Open items
 
 - [ ] Build & test the libinput quirk branch on the laptop, open the MR (Draft), link the feature-request issue
 - [ ] Optional: report the Mozc Shift+カタカナ/ひらがな issue at github.com/fcitx/mozc with the key traces
+- [ ] Optional: DHCP reservations for the Pi 4 and the motionEye camera
+- [ ] Optional: report panafanpwr shutdown hang upstream (todo.sr.ht/~szern/panafanpwr)
 - [ ] Deferred: fish → zsh migration
+
+---
+
+## 13. Optional — not set up yet
+
+### Tether — iPhone integration (github.com/zackb/tether)
+Open-source app that brings iPhone features to Wayland/Hyprland: clipboard sync, file transfer, reading and
+replying to SMS/iMessage, notification mirroring, calls, Continuity Camera, OTP codes.
+Wi-Fi does clipboard/files/OTP (needs the iOS app); Bluetooth does messages/notifications/calls (no iOS app needed).
+Needs BlueZ 5.86+ with the experimental bearer API; notification mirroring needs iOS 19+ and an adapter with
+BR/EDR Secure Connections.
+```sh
+yay -S tether
+tether bt setup                 # prints the one-time system steps still needed — do those
+tether bt devices               # find the iPhone's address
+tether bt pair <address>
+tether bt connection            # check what's working
+systemctl --user enable --now tetherd.service
+tether status
+```
+Wi-Fi pairing with the iOS app: `tether pending`, then `tether accept <fingerprint>`.
+If a firewall is running, allow 5134/tcp and 5353/udp. Terminal UI: `tether-tui` (vim keys, `?` for help).
+Call audio: `tether --bt-phone-audio here` / `phone`.
+
+### AirPods extras (LibrePods)
+Battery levels, ear detection and noise-control switching don't work on Linux by default. Third-party tools
+such as LibrePods add them — optional, not installed.
