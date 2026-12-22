@@ -169,11 +169,18 @@ hl.config({
 hl.device({ name = "razer-orochi-v2-mouse", accel_profile = "flat" })
 hl.device({ name = "razer-orochi-v2-1", accel_profile = "flat" })
 
--- Dell S2721QS above the laptop, centered (scale 1)
-hl.monitor({ output = "desc:Dell Inc. DELL S2721QS 40WSZY3", mode = "3840x2160@60", position = "0x0", scale = 1 })
-hl.monitor({ output = "eDP-1", mode = "1920x1200@60", position = "960x2160", scale = 1 })
--- for scale 1.5 on the Dell: Dell scale = 1.5 and eDP-1 position = "320x1440"
+-- monitors: Dell above (1.25), laptop centered below (1)
+hl.monitor({ output = "desc:Dell Inc. DELL S2721QS 40WSZY3", mode = "3840x2160@60", position = "0x0", scale = 1.25 })
+hl.monitor({ output = "eDP-1", mode = "1920x1200@60", position = "576x1728", scale = 1 })
+hl.config({ xwayland = { force_zero_scaling = true } })   -- X11 apps sharp (but small) on scaled screens
 ```
+Scaling notes:
+- Positions are in *scaled* pixels: Dell at 1.25 = 3072×1728, so the laptop goes at x = (3072 − 1920) / 2 = 576, y = 1728.
+- Pick scales that divide the resolution evenly (3840×2160 ÷ 1.25 = 3072×1728). 1.5 on the Dell was too big.
+- Native Wayland apps (Firefox, kitty, Qt 6, Electron in Wayland mode) render fractional scales sharply;
+  GTK 3 slightly soft; XWayland apps blurry unless `force_zero_scaling`.
+  List XWayland windows: `hyprctl clients | grep -B10 "xwayland: 1" | grep -E "class:|title:"`
+- Test layouts live with `hyprctl eval 'hl.monitor({...})'` before saving (eval changes are lost on reload/reboot).
 TTY keyboard layout too:
 ```sh
 sudo localectl set-keymap jp106
