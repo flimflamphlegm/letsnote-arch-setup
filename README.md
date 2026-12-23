@@ -16,14 +16,18 @@ Shell commands are for **fish** (`; and` instead of `&&`) unless marked otherwis
 | Fn+F3 | Toggle home VPN (WireGuard) + notification |
 | Fn+F4 / F5 / F6 | Mute / volume (end-4 default) |
 | Fn+F7 | Lock screen (hyprlock) |
-| Fn+F8 | Toggle power profile performance ↔ balanced (also switches panafanpwr fan/power) |
-| Fn+F10 | Suspend |
-| Fn+F12 / Super+Shift+S | Screenshot full / area (end-4 default) |
+| Fn+F8 | Sleep (suspend) |
+| Fn+F9 | Toggle power profile performance ↔ balanced (also switches panafanpwr eco/perf) |
+| Fn+F10 | Nothing (unbound) |
+| Fn+F12 | Screenshot → clipboard as PNG (Ctrl+Fn+F12 saves to file) |
+| Super+Shift+S | Area screenshot (end-4 default) |
 | カタカナ/ひらがな (bottom right) | Toggle kitty quick-access dropdown terminal |
 | 半角/全角 or Ctrl+Space | Japanese input on/off |
 | 変換 / 無変換 / F6–F10 | Mozc conversion keys (stock MS-IME behaviour) |
 | Shift+英数 (Caps key) | Caps Lock (JIS convention) |
 | Super+V | Clipboard history (end-4, cliphist) |
+| Alt+V (in fish) | Clipboard history inside the terminal (`clip`) |
+| Ctrl+Shift+T / Q / →← | kitty: new tab / close tab / switch tab |
 | Super+/ | end-4 keybind cheat sheet |
 | Ctrl+Alt+F2 | Plain text console (escape hatch) |
 
@@ -199,7 +203,8 @@ hl.env("SDL_IM_MODULE", "fcitx")
 ```lua
 -- CF-SV1 spare Fn keys
 hl.bind("XF86Sleep", hl.dsp.exec_cmd("hyprlock"))                                            -- Fn+F7
-hl.bind("XF86Launch1", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/toggle-power"))      -- Fn+F8
+hl.bind("XF86Launch1", hl.dsp.exec_cmd("systemctl suspend"))                                 -- Fn+F8 sleep
+hl.bind("XF86Battery", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/toggle-power"))      -- Fn+F9
 hl.bind("XF86Display", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/toggle-vpn"))        -- Fn+F3
 
 -- カタカナ/ひらがな: quick dropdown terminal
@@ -208,17 +213,19 @@ hl.bind("Hiragana_Katakana", hl.dsp.exec_cmd("kitten quick-access-terminal"))
 (end-4 already binds brightness/volume/media keys. Ctrl+Shift+Esc is end-4's task manager —
 it falls back to gnome-system-monitor / plasma-systemmonitor / btop; install one if wanted.)
 
-Make Fn+F7 not also suspend, and Fn+F10 suspend instead of trying to hibernate:
+Keep logind from acting on the suspend/hibernate keys (Fn+F10 sends XF86Suspend; otherwise logind suspends on it).
+Key names: F7 = XF86Sleep, F8 = XF86Launch1, F9 = XF86Battery, F10 = XF86Suspend, F3 = XF86Display (check with `wev`).
 ```sh
 sudo mkdir -p /etc/systemd/logind.conf.d
-printf '%s\n' '[Login]' 'HandleSuspendKey=ignore' 'HandleHibernateKey=suspend' | sudo tee /etc/systemd/logind.conf.d/fn-keys.conf
+printf '%s\n' '[Login]' 'HandleSuspendKey=ignore' 'HandleHibernateKey=ignore' | sudo tee /etc/systemd/logind.conf.d/fn-keys.conf
+# reboot to apply (restarting systemd-logind can end the session)
 ```
 
 ### 5d. Helper scripts (`~/.local/bin`)
 ```sh
 mkdir -p ~/.local/bin
 
-# Fn+F8: power profile toggle (uses system python because of end-4's venv)
+# Fn+F9: power profile toggle (uses system python because of end-4's venv)
 printf '%s\n' '#!/bin/sh' 'P="/usr/bin/python3 /usr/bin/powerprofilesctl"' 'cur=$($P get)' 'if [ "$cur" = "performance" ]; then next=balanced; else next=performance; fi' '$P set "$next"' 'notify-send "Power profile" "$next (was: $cur)"' > ~/.local/bin/toggle-power
 
 # Fn+F3: VPN toggle
@@ -227,7 +234,9 @@ printf '%s\n' '#!/bin/sh' 'C=letsnote' 'if nmcli -t -f NAME connection show --ac
 chmod +x ~/.local/bin/toggle-power ~/.local/bin/toggle-vpn
 ```
 
-### 5e. kitty quick-access terminal (`~/.config/kitty/quick-access-terminal.conf`)
+### 5e. kitty — dropdown terminal, tabs, clipboard picker
+
+**Dropdown** (`~/.config/kitty/quick-access-terminal.conf`):
 ```
 edge top
 lines 32
@@ -236,11 +245,51 @@ kitty_override background_opacity=0.85
 hide_on_focus_loss no
 focus_policy on-demand
 ```
-Uses end-4's kitty.conf (wallpaper-based colors). Changes apply after `pkill -f quick-access-terminal`.
-`focus_policy on-demand` is needed: the default (exclusive) keeps keyboard focus on the dropdown even after
-clicking another window (cursor blinks there, but typing still goes to the dropdown).
+- Uses end-4's kitty.conf, so it also gets the tabs below. Changes apply after `pkill -f quick-access-terminal`.
+- `focus_policy on-demand` is needed: the default (exclusive) keeps typing going to the dropdown even after
+  clicking another window.
+- The dropdown is on the layer-shell *overlay* layer, so it draws over end-4's overview/clipboard picker (*top* layer).
+  This kitty version has no `layer` option → use `clip` (below) for clipboard history inside the dropdown.
 
-### 5f. Wallpaper
+**Tabs for all kitty windows** (macOS-style, colors from end-4's palette).
+`~/.config/kitty/tabs.conf`, included from kitty.conf (separate file so end-4 updates only lose one line):
+```sh
+printf '%s\n' '# tab bar like macOS (slanted, centered, always shown)' 'tab_bar_edge top' 'tab_bar_style slant' 'tab_bar_align center' 'tab_bar_min_tabs 1' 'tab_activity_symbol none' 'tab_title_template "{fmt.fg.tab} {index}  {title[:22]} "' 'active_tab_title_template "{fmt.fg.tab} {index}  {title[:22]} "' 'tab_title_max_length 24' 'active_tab_font_style bold' 'include tab-colors.conf' > ~/.config/kitty/tabs.conf
+printf '%s\n' '' 'include tabs.conf' >> ~/.config/kitty/kitty.conf
+```
+Tab colors (`~/.config/kitty/tab-colors.conf`) from end-4's generated palette — without them kitty's defaults
+give unreadable dark text on grey. **Rerun after changing the wallpaper:**
+```sh
+sudo pacman -S --needed jq
+set f (find ~/.local/state/quickshell -name "colors.json" | head -1); echo "file: $f"   # must print a path, else jq hangs
+printf '%s\n' "active_tab_foreground   "(jq -r .on_primary $f) "active_tab_background   "(jq -r .primary $f) "inactive_tab_foreground "(jq -r .on_surface_variant $f) "inactive_tab_background "(jq -r .surface_container $f) "tab_bar_background      "(jq -r .surface $f) > ~/.config/kitty/tab-colors.conf
+```
+Reload kitty config: Ctrl+Shift+F5.
+Tab keys (kitty Linux defaults = Mac Cmd keys with Ctrl+Shift): Ctrl+Shift+T new, Ctrl+Shift+→/← switch,
+Ctrl+Shift+Q close. Terminal shortcuts use Ctrl+Shift because plain Ctrl+letter goes to the program
+(Ctrl+C, Ctrl+W, …); copy/paste = Ctrl+Shift+C / Ctrl+Shift+V (use Ctrl+Shift+V in hidden password prompts).
+
+**Clipboard history in the terminal — `clip` / Alt+V** (fish + fzf, reads end-4's cliphist):
+```sh
+sudo pacman -S --needed fzf
+function clip; cliphist list | fzf --no-sort --height 40% --reverse | cliphist decode | wl-copy; and commandline -i (wl-paste -n); commandline -f repaint; end; funcsave clip
+echo 'bind alt-v clip' >> ~/.config/fish/config.fish
+```
+Type `clip` or press Alt+V, search, Enter → inserted at the cursor.
+Alternative not taken: run the dropdown as a Hyprland scratchpad (normal window, so popups draw above it).
+
+### 5f. Screenshots
+end-4 binds Print (Fn+F12) to a clipboard-only screenshot (no file, no notification); Ctrl+Print saves.
+Override so the clipboard is typed as PNG (Firefox only pastes it as an image then):
+```sh
+printf '%s\n' '' '-- Fn+F12: clipboard screenshot as a real PNG' 'hl.unbind("Print")' 'hl.bind("Print", hl.dsp.exec_cmd("sh -c \'grim - | wl-copy --type image/png\'"))' >> ~/.config/hypr/custom/keybinds.lua
+```
+Check: `sleep 5; wl-paste --list-types` and press Fn+F12 during the wait → `image/png`.
+(Copying anything afterwards replaces it.) Bound keys never reach `wev`; use
+`sudo libinput debug-events --show-keycodes` to see them. Some sites don't accept pasted images from
+Firefox on Linux — use the attach button or drag the file instead.
+
+### 5g. Wallpaper
 Ctrl+Super+T (picker) or `~/.config/quickshell/ii/scripts/colors/switchwall.sh /path/to/image` — regenerates accent colors.
 
 ---
@@ -263,14 +312,16 @@ Check which build is installed: `pacman -Qi libinput | grep -E "Packager|Build D
 Tip: libinput decides scroll vs pointer at touch-down — start pointer swipes a bit toward the centre.
 
 **Upstream work:** branch `circular-scroll-ring-width` in `~/libinput-upstream` (Mac) adds an
-`AttrCircularScrollRingWidth=N.N` quirk (script `add-ring-width-quirk.py`). Fork: gitlab.freedesktop.org/flimflamphlegm/libinput.
-Account verified. Still to do: build/test the branch on the laptop, then open the MR (CI only runs on MR pipelines).
+`AttrCircularScrollRingWidth=N` quirk (whole mm, 1–30; changed from N.N after review) (script `add-ring-width-quirk.py`). Fork: gitlab.freedesktop.org/flimflamphlegm/libinput.
+MR open; second commit sets the CF-SV1 to 2 mm. Tested on the laptop (`meson setup builddir; ninja -C builddir`, then
+`sudo ./builddir/libinput-debug-events --device /dev/input/event7 --verbose` shows `ring width 2mm from quirk`;
+touchpad = Synaptics TM3562-003, event7). Maintainer (Peter Hutterer) OK to merge; long-term idea: scale by touchpad size.
 Local override once merged (`/etc/libinput/local-overrides.quirks`):
 ```
 [CF-SV1 circular scroll ring]
 MatchUdevType=touchpad
 MatchDMIModalias=dmi:*svnPanasonicCorporation*:pnCFSV1*
-AttrCircularScrollRingWidth=4.0
+AttrCircularScrollRingWidth=2
 ```
 
 ---
@@ -351,6 +402,7 @@ WireGuard client from PiVPN (each device gets its own profile):
 scp pi@raspberrypi.local:~/configs/letsnote.conf ~/Downloads/
 sudo nmcli connection import type wireguard file ~/Downloads/letsnote.conf
 nmcli connection modify letsnote connection.autoconnect no
+nmcli -f connection.autoconnect connection show letsnote   # verify: must say no (it was still yes once → VPN came up at boot)
 ```
 Toggle with Fn+F3. Check: `sudo wg show` (recent handshake).
 
@@ -406,6 +458,22 @@ pactl list cards | grep -iE "a2dp-sink|headset-head-unit|Active Profile"
 
 ---
 
+## 10a. Apps & Japanese study
+
+**Firefox**
+- Ctrl+1…9 tab switching: Linux Firefox hard-codes Alt+1…9 (no about:config option). Add-on
+  "SelectTab Shortcut Override" (or "Ctrl+Number to switch tabs") adds Ctrl+number.
+- Runs natively on Wayland (`about:support` → Window Protocol = wayland).
+
+**Japanese study setup**
+- Anki + AnkiConnect (add-on code `2055492159`; Anki must be running to mine). Anki needs `mpv` for card audio:
+  `sudo pacman -S mpv`.
+- Yomitan (Firefox add-on) + dictionaries (JMdict, pitch accent, frequency), Anki fields mapped (Lapis/Kiku note types).
+- asbplayer: works on Firefox, but **the Firefox version can't record audio from DRM streams** (Netflix, Disney+, Prime) —
+  cards get sentence + screenshot only. YouTube/non-DRM fine. For DRM sites: `sudo pacman -S chromium`, add asbplayer +
+  Yomitan there (export/import Yomitan settings), run with `--ozone-platform=wayland`.
+- Local video: mpv + mpvacious. Manga: mokuro. Books: ッツ Ebook Reader. VNs/games: OCR (owocr) — Textractor is Windows-only.
+
 ## 11. Misc notes
 
 - Caps Lock on JIS = **Shift+英数**.
@@ -416,7 +484,8 @@ pactl list cards | grep -iE "a2dp-sink|headset-head-unit|Active Profile"
 
 ## 12. Open items
 
-- [ ] Build & test the libinput quirk branch on the laptop, open the MR (Draft), link the feature-request issue
+- [x] libinput MR: built & tested on the laptop, integer revision pushed (a29572a4) — waiting for merge
+- [ ] Optional: libinput follow-up — ring width scaled by touchpad size (maintainer's long-term idea)
 - [ ] Optional: report the Mozc Shift+カタカナ/ひらがな issue at github.com/fcitx/mozc with the key traces
 - [ ] Optional: DHCP reservations for the Pi 4 and the motionEye camera
 - [ ] Optional: report panafanpwr shutdown hang upstream (todo.sr.ht/~szern/panafanpwr)
