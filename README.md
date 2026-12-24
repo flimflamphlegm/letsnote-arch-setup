@@ -15,10 +15,10 @@ Shell commands are for **fish** (`; and` instead of `&&`) unless marked otherwis
 | Fn+F1 / F2 | Brightness (end-4 default) |
 | Fn+F3 | Toggle home VPN (WireGuard) + notification |
 | Fn+F4 / F5 / F6 | Mute / volume (end-4 default) |
-| Fn+F7 | Lock screen (hyprlock) |
+| Fn+F7 | Lock screen (end-4 lock, same as Super+L) |
 | Fn+F8 | Sleep (suspend) |
 | Fn+F9 | Toggle power profile performance ↔ balanced (also switches panafanpwr eco/perf) |
-| Fn+F10 | Nothing (unbound) |
+| Fn+F10 | Toggle end-4 Night Light (+ notification) |
 | Fn+F12 | Screenshot → clipboard as PNG (Ctrl+Fn+F12 saves to file) |
 | Super+Shift+S | Area screenshot (end-4 default) |
 | カタカナ/ひらがな (bottom right) | Toggle kitty quick-access dropdown terminal |
@@ -202,9 +202,10 @@ hl.env("SDL_IM_MODULE", "fcitx")
 ### 5c. `custom/keybinds.lua` — Fn keys, VPN, dropdown terminal
 ```lua
 -- CF-SV1 spare Fn keys
-hl.bind("XF86Sleep", hl.dsp.exec_cmd("hyprlock"))                                            -- Fn+F7
+hl.bind("XF86Sleep", hl.dsp.exec_cmd("loginctl lock-session"))                               -- Fn+F7 (end-4 lock)
 hl.bind("XF86Launch1", hl.dsp.exec_cmd("systemctl suspend"))                                 -- Fn+F8 sleep
 hl.bind("XF86Battery", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/toggle-power"))      -- Fn+F9
+hl.bind("XF86Suspend", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/toggle-nightlight")) -- Fn+F10
 hl.bind("XF86Display", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/toggle-vpn"))        -- Fn+F3
 
 -- カタカナ/ひらがな: quick dropdown terminal
@@ -214,7 +215,8 @@ hl.bind("Hiragana_Katakana", hl.dsp.exec_cmd("kitten quick-access-terminal"))
 it falls back to gnome-system-monitor / plasma-systemmonitor / btop; install one if wanted.)
 
 Keep logind from acting on the suspend/hibernate keys (Fn+F10 sends XF86Suspend; otherwise logind suspends on it).
-Key names: F7 = XF86Sleep, F8 = XF86Launch1, F9 = XF86Battery, F10 = XF86Suspend, F3 = XF86Display (check with `wev`).
+Key names: F3 = XF86Display, F7 = XF86Sleep, F8 = XF86Launch1, F9 = XF86Battery, F10 = XF86Suspend, F12 = Print
+(check with `wev`; keys already bound in Hyprland don't show there — use `sudo libinput debug-events --show-keycodes`).
 ```sh
 sudo mkdir -p /etc/systemd/logind.conf.d
 printf '%s\n' '[Login]' 'HandleSuspendKey=ignore' 'HandleHibernateKey=ignore' | sudo tee /etc/systemd/logind.conf.d/fn-keys.conf
@@ -226,13 +228,37 @@ printf '%s\n' '[Login]' 'HandleSuspendKey=ignore' 'HandleHibernateKey=ignore' | 
 mkdir -p ~/.local/bin
 
 # Fn+F9: power profile toggle (uses system python because of end-4's venv)
-printf '%s\n' '#!/bin/sh' 'P="/usr/bin/python3 /usr/bin/powerprofilesctl"' 'cur=$($P get)' 'if [ "$cur" = "performance" ]; then next=balanced; else next=performance; fi' '$P set "$next"' 'notify-send "Power profile" "$next (was: $cur)"' > ~/.local/bin/toggle-power
+printf '%s\n' '#!/bin/sh' 'P="/usr/bin/python3 /usr/bin/powerprofilesctl"' 'cur=$($P get)' 'if [ "$cur" = "performance" ]; then next=balanced; else next=performance; fi' '$P set "$next"' 'notify-send "Power profile" "$next"' > ~/.local/bin/toggle-power
 
 # Fn+F3: VPN toggle
 printf '%s\n' '#!/bin/sh' 'C=letsnote' 'if nmcli -t -f NAME connection show --active | grep -qx "$C"; then' '  nmcli connection down "$C" >/dev/null && notify-send -a VPN -i network-vpn-disconnected "VPN off" "Disconnected from home"' 'else' '  if nmcli connection up "$C" >/dev/null; then' '    notify-send -a VPN -i network-vpn "VPN on" "Connected to home"' '  else' '    notify-send -a VPN -u critical -i dialog-error "VPN" "Failed to connect"' '  fi' 'fi' > ~/.local/bin/toggle-vpn
 
 chmod +x ~/.local/bin/toggle-power ~/.local/bin/toggle-vpn
 ```
+
+Fn+F7 uses `loginctl lock-session` (end-4's Quickshell lock, same as Super+L / sleep / idle) — plain `hyprlock`
+looks different. Keep only one bind per key: an old inline XF86Launch1 power toggle once survived and made F8 toggle power.
+Check with `grep -n "XF86" ~/.config/hypr/custom/keybinds.lua`.
+
+**Fn+F10 Night Light** — toggles end-4's own Night Light (button stays in sync). end-4's service has no IPC hook,
+so add one (edits an end-4 file: re-apply after end-4 updates; `.bak` to undo):
+```sh
+cp ~/.config/quickshell/ii/services/Hyprsunset.qml ~/.config/quickshell/ii/services/Hyprsunset.qml.bak
+grep -q "^import Quickshell.Io" ~/.config/quickshell/ii/services/Hyprsunset.qml; or sed -i '0,/^import Quickshell/s//import Quickshell.Io\nimport Quickshell/' ~/.config/quickshell/ii/services/Hyprsunset.qml
+python3 -c '
+import pathlib
+p = pathlib.Path.home() / ".config/quickshell/ii/services/Hyprsunset.qml"
+s = p.read_text().rstrip()
+assert s.endswith("}")
+s = s[:-1] + "\n    IpcHandler {\n        target: \"nightLight\"\n        function toggle(): void { root.toggleTemperature(); }\n    }\n}\n"
+p.write_text(s)
+'
+qs -c ii ipc show | grep -A3 nightLight     # must list nightLight / toggle
+
+printf '%s\n' '#!/bin/sh' '# Fn+F10: toggle end-4 Night Light (same as its button)' 'qs -c ii ipc call nightLight toggle' 'sleep 0.3' 'if [ "$(hyprctl hyprsunset temperature 2>/dev/null)" != 6000 ]; then s=on; else s=off; fi' 'notify-send -a "Night light" -i weather-clear-night "Night light" "$s"' > ~/.local/bin/toggle-nightlight
+chmod +x ~/.local/bin/toggle-nightlight
+```
+(end-4 Night Light = `hyprctl hyprsunset temperature <N>`; 6000 = off.)
 
 ### 5e. kitty — dropdown terminal, tabs, clipboard picker
 
@@ -244,6 +270,11 @@ kitty_conf kitty.conf
 kitty_override background_opacity=0.85
 hide_on_focus_loss no
 focus_policy on-demand
+start_as_hidden yes
+```
+Pre-start it hidden at login so the first open is instant (`custom/execs.lua`):
+```sh
+printf '%s\n' '' '-- pre-start the kitty dropdown hidden' 'hl.on("hyprland.start", function ()' '    hl.exec_cmd("kitten quick-access-terminal")' 'end)' >> ~/.config/hypr/custom/execs.lua
 ```
 - Uses end-4's kitty.conf, so it also gets the tabs below. Changes apply after `pkill -f quick-access-terminal`.
 - `focus_policy on-demand` is needed: the default (exclusive) keeps typing going to the dropdown even after
